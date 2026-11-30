@@ -43,11 +43,16 @@ jobs:
           bun test
           bun run lint
 
-      - name: Grava os dados novos na main
-        if: github.event_name != 'push'
+      # Autor dos commits do robô (dados na main e site na gh-pages). Fica no git config e não
+      # no "-u" do gh-pages: o parser de e-mail dele recusa os colchetes de "github-actions[bot]"
+      - name: Configura o autor dos commits do robô
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Grava os dados novos na main
+        if: github.event_name != 'push'
+        run: |
           git add public/data/dinosaurs.json
           if git diff --cached --quiet; then
             echo "Nenhum artigo mudou na Wikipédia desde a última atualização."
@@ -65,4 +70,4 @@ jobs:
           bun run build
           cp dist/index.html dist/404.html
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          bunx gh-pages -d dist -u "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          bunx gh-pages -d dist
