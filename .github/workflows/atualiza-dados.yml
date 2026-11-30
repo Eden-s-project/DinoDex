@@ -1,0 +1,73 @@
+# Atualiza os textos e as imagens com a Wikipédia toda semana e publica o site.
+# - segunda-feira 09:00 UTC (06:00 em Brasília), ou à mão em Actions > "Run workflow";
+# - a cada push na main só publica (sem consultar a Wikipédia).
+# Se a Wikipédia falhar ou os testes reprovarem os dados, nada é gravado nem publicado:
+# o site continua com a versão anterior.
+name: Atualiza dados e publica
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # gravar o JSON novo na main e publicar na branch gh-pages
+
+# Duas execuções ao mesmo tempo brigariam pelo push na main e na gh-pages
+concurrency:
+  group: atualiza-e-publica
+  cancel-in-progress: false
+
+jobs:
+  atualiza-e-publica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - run: bun install --frozen-lockfile
+
+      - name: Atualiza os dados com a Wikipédia
+        if: github.event_name != 'push'
+        run: bun run sync-data
+
+      # O teste de dinosaurs.test.ts valida o JSON contra o schema: dado estranho para aqui
+      - name: Testes e lint
+        run: |
+          bun test
+          bun run lint
+
+      # Autor dos commits do robô (dados na main e site na gh-pages). Fica no git config e não
+      # no "-u" do gh-pages: o parser de e-mail dele recusa os colchetes de "github-actions[bot]"
+      - name: Configura o autor dos commits do robô
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Grava os dados novos na main
+        if: github.event_name != 'push'
+        run: |
+          git add public/data/dinosaurs.json
+          if git diff --cached --quiet; then
+            echo "Nenhum artigo mudou na Wikipédia desde a última atualização."
+          else
+            git commit -m "chore(data): update texts and images from Wikipedia"
+            git push
+          fi
+
+      # Mesmo esquema da Pokédex: o pacote gh-pages publica o dist/ na branch gh-pages.
+      # 404.html = index.html para o F5 numa rota (/DinoDex/dino/zuul) não dar 404
+      - name: Publica no GitHub Pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bun run build
+          cp dist/index.html dist/404.html
+          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          bunx gh-pages -d dist
